@@ -1,0 +1,17 @@
+samples: config/samples.tsv
+
+units: config/units.tsv
+
+ref:
+  # Number of chromosomes to consider for calling.
+  # The first n entries of the FASTA will be considered.
+  n_chromosomes: 25
+  # Ensembl species name
+  species: homo_sapiens
+  # Ensembl release
+  release: 111
+  # Genome build
+  build: GRCh38
+
+#Set this option to false, if the data is not targeted. if set to true, the deduplication step will be ignored
+is_targeted_sequencing: True
