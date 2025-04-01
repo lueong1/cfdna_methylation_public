@@ -1,0 +1,259 @@
+# Main entrypoint of the workflow. 
+# Please follow the best practices: 
+# https://snakemake.readthedocs.io/en/stable/snakefiles/best_practices.html,
+# in particular regarding the standardized folder structure mentioned there. 
+
+import pandas as pd
+
+
+configfile: "config/config.yaml"
+
+samples = (
+    pd.read_csv(
+        config["samples"],
+        sep="\t",
+        dtype={"sample_name": str},
+        comment="#",
+    )
+)
+
+units = (
+    pd.read_csv(
+        config["units"],
+        sep="\t",
+        dtype={"sample_name": str, "unit_name": str},
+        comment="#",
+    )
+)
+
+# construct genome name
+datatype_genome = "dna"
+species = config["ref"]["species"]
+build = config["ref"]["build"]
+release = config["ref"]["release"]
+genome_name = f"genome.{datatype_genome}.{species}.{build}.{release}"
+genome_prefix = f"resources/{genome_name}"
+genome = f"{genome_prefix}.fasta"
+
+wildcard_constraints:
+    sample = "|".join(samples["sample_name"]),
+    unit = "|".join(units["unit_name"]),
+    genome = genome_name,
+
+def final_output(wildcards):
+    final_output = expand(
+        "results/meth/cov/{genome}/{sample}.bismark.cov.gz",
+        genome = genome_name,
+        sample=samples.loc[:, "sample_name"],
+    )
+    
+    return final_output
+
+
+rule all:
+    input:
+        final_output,
+
+rule trim_galore_pe:
+    input:
+        lookup(query="sample_name == '{sample}' and unit_name == '{unit}'", within=units, cols=["fq1", "fq2"]),
+    output:
+        fasta_fwd="results/trimmed/{sample}_{unit}_R1.fq.gz",
+        report_fwd="results/trimmed/reports/{sample}_{unit}_R1_trimming_report.txt",
+        fasta_rev="results/trimmed/{sample}_{unit}_R2.fq.gz",
+        report_rev="results/trimmed/reports/{sample}_{unit}_R2_trimming_report.txt",
+    threads: 1
+    params:
+        extra="--illumina -q 20",
+    log:
+        "logs/trim_galore/{sample}_{unit}.log",
+    wrapper:
+        "v5.9.0/bio/trim_galore/pe"
+
+
+#get genome files
+rule get_genome:
+    output:
+        genome,
+    log:
+        "logs/get-genome.log",
+    params:
+        species=config["ref"]["species"],
+        datatype="dna",
+        build=config["ref"]["build"],
+        release=config["ref"]["release"],
+        chromosome=config["ref"].get("chromosome"),
+    cache: "omit-software"
+    wrapper:
+        "v5.9.0/bio/reference/ensembl-sequence"
+
+#Prepare genome and indices
+rule bismark_genome_preparation_fa:
+    input:
+        genome,
+    output:
+        directory("resources/indexes/{genome}/Bisulfite_Genome")
+    log:
+        "logs/indexes/{genome}/Bisulfite_Genome.log"
+    params:
+        extra=""  # optional params string
+    wrapper:
+        "v5.9.0/bio/bismark/bismark_genome_preparation"
+
+rule bismark_pe:
+    input:
+        fq_1="results/trimmed/{sample}_{unit}_R1.fq.gz",
+        fq_2="results/trimmed/{sample}_{unit}_R2.fq.gz",
+        genome=genome,
+        bismark_indexes_dir="resources/indexes/{genome}/Bisulfite_Genome",
+    output:
+        bam="results/bams/{genome}/{sample}_{unit}_pe.bam",
+        report="results/bams/{genome}/{sample}_{unit}_PE_report.txt",
+        nucleotide_stats="results/bams/{genome}/{sample}_{unit}_pe.nucleotide_stats.txt",
+        #bam_unmapped_1="results/bams/{genome}/{sample}_{unit}_unmapped_reads_R1.fq.gz",
+        #bam_unmapped_2="results/bams/{genome}/{sample}_{unit}_unmapped_reads_R2.fq.gz",
+        #ambiguous_1="results/bams/{genome}/{sample}_{unit}_ambiguous_reads_R1.fq.gz",
+        #ambiguous_2="results/bams/{genome}/{sample}_{unit}_ambiguous_reads_R2.fq.gz"
+    log:
+        "logs/bams/{genome}/{sample}_{unit}.log"
+    params:
+        # optional params string, e.g: -L32 -N0 -X400 --gzip
+        # Useful options to tune:
+        # (for bowtie2)
+        # -N: The maximum number of mismatches permitted in the "seed", i.e. the first L base pairs
+        # of the read (deafault: 1)
+        # -L: The "seed length" (deafault: 28)
+        # -I: The minimum insert size for valid paired-end alignments. ~ min fragment size filter (for
+        # PE reads)
+        # -X: The maximum insert size for valid paired-end alignments. ~ max fragment size filter (for
+        # PE reads)
+        # --gzip: Gzip intermediate fastq files
+        # --ambiguous --unmapped
+        # -p: bowtie2 parallel execution
+        # --multicore: bismark parallel execution
+        # --temp_dir: tmp dir for intermediate files instead of output directory
+        extra='--nucleotide_coverage',
+        #basename='results/bams/{genome}/{sample}_{unit}'
+    threads: 2
+    wrapper:
+        "v5.9.0/bio/bismark/bismark"
+
+#merge bam files from different lanes
+rule samtools_merge:
+    input:
+        expand(
+            "results/bams/{{genome}}/{{sample}}_{unit}_pe.bam",
+            unit = lookup(within=units,query="sample_name == '{sample}'", cols= "unit_name"),
+        ),
+    output:
+        "results/bams/{genome}/{sample}_pe.bam",
+    log:
+        "logs/bams/{genome}/{sample}.log",
+    params:
+        extra="",  # optional additional parameters as string
+    threads: 8
+    wrapper:
+        "v5.9.0/bio/samtools/merge"
+
+rule deduplicate_bismark:
+    input: "results/bams/{genome}/{sample}_pe.bam"
+    output:
+        bam="results/dedup/{genome}/{sample}.deduplicated.bam",
+        report="results/dedup/report/{genome}/{sample}.deduplication_report.txt",
+    log:
+        "logs/dedup/{genome}/{sample}.deduplicated.log",
+    params:
+        extra=""  # optional params string
+    wrapper:
+        "v5.9.0/bio/bismark/deduplicate_bismark"
+
+rule samtools_sort:
+    input:
+        "results/bams/{genome}/{sample}_pe.bam" 
+        if lookup(dpath="is_targeted_sequencing", within = config, default = False)
+        else "results/dedup/{genome}/{sample}.deduplicated.bam",
+    output:
+        "results/bams/{genome}/{sample}_pe_name_sorted.bam",
+    log:
+        "logs/bams/{genome}/{sample}_pe_name_sorted.log",
+    params:
+        extra="-m 4G -n",
+    threads: 8
+    wrapper:
+        "v5.9.0/bio/samtools/sort"
+
+rule bismark_methylation_extractor:
+    input: 
+        "results/bams/{genome}/{sample}_pe_name_sorted.bam",
+    output:
+        mbias_r1="qc/meth/{genome}/{sample}.M-bias_R1.png",
+        # Only for PE BAMS:
+        mbias_r2="qc/meth/{genome}/{sample}.M-bias_R2.png",
+
+        mbias_report="results/report/meth/{genome}/{sample}.M-bias.txt",
+        splitting_report="results/report/meth/{genome}/{sample}_splitting_report.txt",
+
+        # 1-based start, 1-based end ('inclusive') methylation info: % and counts
+        methylome_CpG_cov="results/meth/cov/{genome}/{sample}.bismark.cov.gz",
+        # BedGraph with methylation percentage: 0-based start, end exclusive
+        methylome_CpG_mlevel_bedGraph="results/meth/bedgraph/{genome}/{sample}.bedGraph.gz",
+
+        # Primary output files: methylation status at each read cytosine position: (extremely large)
+        read_base_meth_state_cpg="results/meth/CpG_context_{genome}/{sample}.txt.gz",
+        # * You could merge CHG, CHH using: --merge_non_CpG
+        read_base_meth_state_chg="results/meth/CHG_context_{genome}/{sample}.txt.gz",
+        read_base_meth_state_chh="results/meth/CHH_context_{genome}/{sample}.txt.gz"
+    log:
+        "logs/meth/{genome}/{sample}.log"
+    params:
+        output_dir="results/meth",  # optional output dir
+        extra="--gzip --comprehensive --bedGraph"  # optional params string
+    wrapper:
+        "v5.9.0/bio/bismark/bismark_methylation_extractor"
+
+rule create_rnbeads_sample_sheet:
+    input:
+        cov = expand(
+            "results/meth/cov/{genome}/{sample}.bismark.cov.gz",
+            genome = genome_name,
+            sample = samples["sample_name"],
+        ),
+        sample_sheet = lookup(within = config, dpath = "samples"),
+    output:
+        sample_annotation = "results/rnbeads/sample_annotation.csv",
+    log:
+        "logs/rnbeads/sample_annotation.log",
+    conda:
+        "envs/tidyverse.yaml"
+    script:
+        "scripts/create_rnbeads_sample_sheet.R"
+
+rule rnbeads:
+    input:
+        sample_annotation = "results/rnbeads/sample_annotation.csv",
+        cov = expand(
+            "results/meth/cov/{genome}/{sample}.bismark.cov.gz",
+            genome = genome_name,
+            sample = samples["sample_name"],
+        ),
+    output:
+        report = directory("results/rnbeads/reports/"),
+        rnbeads_set_filtered = "results/rnbeads/rnb_set_filtered.RDS.zip",
+        site_histogram = "results/rnbeads/site_histogram.pdf",
+        matrix_sites = "results/rnbeads/matrix_sites.xls",
+        matrix_prom = "results/rnbeads/matrix_prom.xls",
+        matrix_gene = "results/rnbeads/matrix_genes.xls",
+        matrix_cpg = "results/rnbeads/matrix_cpg.xls",
+        matrix_tiling = "results/rnbeads/matrix_tiling.xls",
+        immune_content = "results/rnbeads/immune_content.xls",
+        go_bp = "results/rnbeads/go_bp.txt",
+    log:
+        "logs/rnbeads/rnb_set_filtered.log",
+    conda:
+        "envs/rnbeads.yaml"
+    params:
+        assembly = lookup(within = config, dpath = "ref/build"),
+    script: 
+        "scripts/rnbeads.R"
+    
+
