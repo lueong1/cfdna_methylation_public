@@ -1,0 +1,6 @@
+results/**
+qc/**
+resources/**
+logs/**
+.snakemake
+.snakemake/**
