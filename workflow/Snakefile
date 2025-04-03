@@ -4,6 +4,7 @@
 # in particular regarding the standardized folder structure mentioned there. 
 
 import pandas as pd
+from os import path
 
 
 configfile: "config/config.yaml"
@@ -253,6 +254,8 @@ rule rnbeads:
         "envs/rnbeads.yaml"
     params:
         assembly = lookup(within = config, dpath = "ref/build"),
+        bed_dir = lambda wc, input: path.dirname(input.cov[0]),
+
     script: 
         "scripts/rnbeads.R"
     
