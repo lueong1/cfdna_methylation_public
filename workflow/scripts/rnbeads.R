@@ -50,7 +50,7 @@ rnb.options("differential.enrichment.lola"=TRUE)
 #Data import
 rnb.initialize.reports(snakemake@output[["report"]])
 logger.start(fname=NA)
-files <- read.bed.files(file.names = snakemake@input[["cov"]])
+files <- read.bed.files(file.names = snakemake@input[["cov"]], sample.sheet = snakemake@input[["sample_annotation"]])
 rnb.set <- rnb.execute.import(
   data.source=files
   data.type = "rnb.set")
