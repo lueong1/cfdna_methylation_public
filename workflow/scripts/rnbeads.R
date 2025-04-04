@@ -51,9 +51,14 @@ rnb.options("differential.enrichment.lola"=TRUE)
 rnb.initialize.reports(snakemake@output[["report"]])
 logger.start(fname=NA)
 files <- read.bed.files(file.names = snakemake@input[["cov"]], sample.sheet = snakemake@input[["sample_annotation"]])
-rnb.set <- rnb.execute.import(
-  data.source=files
-  data.type = "rnb.set")
+rnb.set <- rrnb.execute.import(
+  data.source=c(
+    NULL,
+    snakemake@input[["sample_annotation"]],
+    1L
+  ),
+  data.type="bs.bed.dir"
+)
 #Quality Control
 rnb.run.qc(rnb.set, snakemake@output[["report"]])
 #Filtering
