@@ -13,3 +13,4 @@ dependencies:
   - bioconductor-gostats = 2.72
   - bioconductor-lola = 1.36
   - r-simplecache = 0.4.2
+  - r-doparallel = 1.0

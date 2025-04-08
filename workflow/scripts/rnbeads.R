@@ -31,6 +31,9 @@ if (assembly == "hg19" || assembly == "GRCh37"){
     "x" = "You've specicified: {assembly}"
   ))
 }
+# set parallelization
+logger.start(fname=NA)
+parallel.setup(snakemake@threads)
 #set RNBeads options
 rnb.options(
   assembly = assembly,
