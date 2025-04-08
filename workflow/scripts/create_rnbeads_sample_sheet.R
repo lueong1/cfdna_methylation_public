@@ -9,8 +9,9 @@ samples <- read_tsv(snakemake@input[["sample_sheet"]])
 coverage_files <- snakemake@input[["cov"]] |>
   enframe(value = "Sample_ID") |>
   mutate(
+    Sample_ID = str_split_i(Sample_ID, "/", i = -1),
     sample_name = str_remove(
-      str_split_i(Sample_ID, "/", i = -1),
+      Sample_ID,
       fixed(".bismark.cov.gz")
     )
   )
