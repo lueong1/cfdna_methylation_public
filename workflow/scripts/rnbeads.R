@@ -45,8 +45,13 @@ rnb.options(
   differential.site.test.method = "limma",
   differential.comparison.columns = "condition",
   export.to.csv = TRUE,
-  identifiers.column="sample_name"
+  identifiers.column="sample_name",
+  disk.dump.big.matrices=TRUE, # for putting very large matrices on the disk
+  disk.dump.bigff=TRUE,
+  enforce.memory.management=TRUE
   )
+logger.start(fname=NA)
+parallel.setup(snakemake@threads)
 rnb.options("differential.enrichment.go"=TRUE)
 rnb.options("differential.enrichment.lola"=TRUE)
 

@@ -254,7 +254,7 @@ rule rnbeads:
     params:
         assembly = lookup(within = config, dpath = "ref/build"),
         bed_dir = lambda wc, input: path.dirname(input.cov[0]),
-    threads: 8
+    threads: 24
     script: 
         "scripts/rnbeads.R"
     
