@@ -45,11 +45,15 @@ rnb.options(
   differential.site.test.method = "limma",
   differential.comparison.columns = "condition",
   export.to.csv = TRUE,
-  identifiers.column="sample_name",
-  disk.dump.big.matrices=TRUE, # for putting very large matrices on the disk
-  disk.dump.bigff=TRUE,
-  enforce.memory.management=TRUE
+  identifiers.column="sample_name"
   )
+if (snakemake@params[["switch_to_disk_backed"]] == "yes") {
+  rnb.options(
+    disk.dump.big.matrices=TRUE, # for putting very large matrices on the disk
+    disk.dump.bigff=TRUE,
+    enforce.memory.management=TRUE  
+  )
+}
 logger.start(fname=NA)
 parallel.setup(snakemake@threads)
 rnb.options("differential.enrichment.go"=TRUE)
@@ -80,7 +84,7 @@ rnb.set.filtered <- rnb.execute.na.removal(rnb.set.filtered)$dataset
 # Remove sites for which the beta values have low standard deviation
 rnb.set.filtered <- rnb.execute.variability.removal(rnb.set.filtered, 0.005)$dataset
 #Save object
-save.rnb.set(rnb.set.filtered, snakemake@output[["rnbeads_set_filtered.RDS.zip"]], archive = TRUE)
+save.rnb.set(rnb.set.filtered, snakemake@output[["rnbeads_set_filtered"]], archive = TRUE)
 #Check number of CpG sites
 nsites(rnb.set.filtered)
 #Check N° samples
