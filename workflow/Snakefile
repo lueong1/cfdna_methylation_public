@@ -42,9 +42,7 @@ wildcard_constraints:
 
 def final_output(wildcards):
     final_output = expand(
-        "results/meth/cov/{genome}/{sample}.bismark.cov.gz",
-        genome = genome_name,
-        sample=samples.loc[:, "sample_name"],
+        "results/rnbeads/rnb_set_filtered.RDS.zip",
     )
     
     return final_output
@@ -254,6 +252,7 @@ rule rnbeads:
     params:
         assembly = lookup(within = config, dpath = "ref/build"),
         bed_dir = lambda wc, input: path.dirname(input.cov[0]),
+        switch_to_disk_backed = lambda wc, input: "yes" if input.size_mb > 1200 else "no",
     threads: 24
     script: 
         "scripts/rnbeads.R"
